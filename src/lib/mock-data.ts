@@ -33,6 +33,11 @@ function roundToStep(value: number, step: number): number {
   return Math.round(value / step) * step;
 }
 
+// Kaspi-style retail endings: sellers price at 184 990 / 249 490, not 185 000.
+export function toRetail(value: number, step: number): number {
+  return roundToStep(value, step) - 10;
+}
+
 export const CITIES: City[] = [
   { id: "almaty", name: "Алматы" },
   { id: "astana", name: "Астана" },
@@ -141,6 +146,22 @@ export const COMPETITORS: Competitor[] = [
 ];
 
 const ALL_COMPETITOR_IDS = COMPETITORS.map((c) => c.id);
+
+const FALLBACK_SERIES_HUE_STEP = 47; // coprime-ish with 360, keeps generated hues spread out
+
+// Single source of truth for "which color does this competitor's line get" — used by
+// both the chart and its legend so they can never drift out of sync. Known competitors
+// keep their curated CSS var; anything outside COMPETITORS (the roster growing past what's
+// been manually assigned a series-N) still gets a stable, distinct color instead of
+// falling back to a shared gray.
+export function getCompetitorColor(competitorId: string): string {
+  const competitor = COMPETITORS.find((c) => c.id === competitorId);
+  if (competitor) return `var(--${competitor.seriesColor})`;
+  let hash = 0;
+  for (let i = 0; i < competitorId.length; i++) hash = (hash * 31 + competitorId.charCodeAt(i)) | 0;
+  const hue = Math.abs(hash * FALLBACK_SERIES_HUE_STEP) % 360;
+  return `hsl(${hue}, 62%, 52%)`;
+}
 
 export const CATEGORY_TREE: CategoryNode[] = [
   {
@@ -286,7 +307,7 @@ const PRODUCT_SEEDS: ProductSeed[] = [
     name: "Смартфон Apple iPhone 15 128GB",
     brand: "Apple",
     categoryPath: ["Смартфоны"],
-    basePrice: 549_900,
+    basePrice: 389_900,
     seed: 1009,
     trackedCompetitorIds: ["technodom", "alser", "evrika", "dns", "halykmarket"],
     promoWindow: [6, 0],
@@ -299,13 +320,57 @@ const PRODUCT_SEEDS: ProductSeed[] = [
     name: "Смартфон Samsung Galaxy S24 256GB",
     brand: "Samsung",
     categoryPath: ["Смартфоны"],
-    basePrice: 479_900,
+    basePrice: 344_900,
     seed: 1010,
     trackedCompetitorIds: ["technodom", "alser", "dns", "halykmarket"],
   },
 ];
 
 const HISTORY_DAYS = 395;
+
+// Каждый кабинет ведёт себя по-своему: Technodom репрайсит почти ежедневно и держится
+// у минимума, Alser пересматривает цены раз в неделю и стоит дороже, halykmarket
+// дёргается и чаще выпадает из наличия. Это то, что видно на реальных карточках Kaspi.
+type CompetitorPersonality = {
+  /** вероятность пересмотра цены в конкретный день */
+  cadence: number;
+  /** множитель дневного шума */
+  noise: number;
+  /** систематическое смещение целевой цены от рыночной базы */
+  offsetBias: number;
+  /** вероятность окна «нет в наличии» на данном товаре за год */
+  oosChance: number;
+};
+
+const PERSONALITIES: Record<string, CompetitorPersonality> = {
+  technodom: { cadence: 0.85, noise: 1.0, offsetBias: -0.002, oosChance: 0.15 },
+  mechta: { cadence: 0.5, noise: 1.2, offsetBias: -0.004, oosChance: 0.2 },
+  alser: { cadence: 0.2, noise: 0.8, offsetBias: 0.022, oosChance: 0.3 },
+  evrika: { cadence: 0.45, noise: 1.9, offsetBias: 0.008, oosChance: 0.3 },
+  dns: { cadence: 0.3, noise: 0.7, offsetBias: 0.026, oosChance: 0.2 },
+  halykmarket: { cadence: 0.35, noise: 1.6, offsetBias: 0.014, oosChance: 0.45 },
+};
+
+// Сезонность категории: кондиционеры дорожают к лету, телевизоры проседают на
+// ноябрьских распродажах, смартфоны плавно дешевеют по мере старения модели.
+function seasonalFactor(productId: string, month: number, progress01: number): number {
+  if (productId.startsWith("ac-")) {
+    if (month >= 6 && month <= 8) return 1.045;
+    if (month === 5) return 1.02;
+    if (month === 9) return 1.01;
+    if (month >= 11 || month <= 2) return 0.965;
+    return 1;
+  }
+  if (productId.startsWith("tv-")) {
+    if (month === 11) return 0.94;
+    if (month === 12) return 0.975;
+    return 1;
+  }
+  if (productId.startsWith("phone-")) {
+    return 1.05 - 0.09 * progress01;
+  }
+  return 1;
+}
 
 function generateHistory(seedInput: ProductSeed): PricePoint[] {
   const rng = mulberry32(seedInput.seed);
@@ -314,43 +379,68 @@ function generateHistory(seedInput: ProductSeed): PricePoint[] {
   // Our price: an active repricer chasing the market minimum, not a static list price.
   // It undercuts the cheapest competitor by a step (within a margin floor/ceiling) whenever
   // it reprices — Sulpak competes and moves, it doesn't sit still while others walk around it.
-  const floor = roundToStep(seedInput.basePrice * 0.86, step);
-  const ceiling = roundToStep(seedInput.basePrice * 1.06, step);
   const undercutSteps = 1 + Math.floor(rng() * 2);
   const repriceChance = 0.35 + rng() * 0.3;
-  let ourCurrentPrice = roundToStep(seedInput.basePrice, step);
+  let ourCurrentPrice = toRetail(seedInput.basePrice, step);
 
   // Competitor random walks with mean reversion around an offset from the list price.
   // Walked for ALL market sellers, not just the ones this product's UI displays as
   // named lines/rows — so "минимальная цена рынка" and "позиция" reflect the whole card,
   // including a seller we don't surface individually.
-  const competitorState: Record<string, { price: number; target: number }> = {};
+  const competitorState: Record<string, { price: number; targetOffset: number }> = {};
   for (const cid of ALL_COMPETITOR_IDS) {
-    const offset = 1 + (rng() - 0.55) * 0.08;
-    const start = roundToStep(seedInput.basePrice * offset, step);
-    competitorState[cid] = { price: start, target: start };
+    const p = PERSONALITIES[cid];
+    const offset = 1 + p.offsetBias + (rng() - 0.5) * 0.04;
+    competitorState[cid] = { price: roundToStep(seedInput.basePrice * offset, step), targetOffset: offset };
+  }
+
+  // Окна «нет в наличии» — реальные карточки регулярно пустеют на несколько дней;
+  // на графике это даёт честный разрыв линии, а не выдуманную цену.
+  const oosWindows: Record<string, Array<[number, number]>> = {};
+  for (const cid of ALL_COMPETITOR_IDS) {
+    const windows: Array<[number, number]> = [];
+    if (rng() < PERSONALITIES[cid].oosChance) {
+      const start = 15 + Math.floor(rng() * (HISTORY_DAYS - 60));
+      const len = 4 + Math.floor(rng() * 9);
+      windows.push([start + len, start]); // [от, до] в днях назад
+    }
+    oosWindows[cid] = windows;
   }
 
   const points: PricePoint[] = [];
   for (let i = HISTORY_DAYS - 1; i >= 0; i--) {
+    const iso = isoDaysAgo(i);
+    const month = Number(iso.slice(5, 7));
+    const progress01 = (HISTORY_DAYS - 1 - i) / (HISTORY_DAYS - 1);
+    const seasonal = seasonalFactor(seedInput.id, month, progress01);
+
     const competitors: Record<string, number | null> = {};
     for (const cid of ALL_COMPETITOR_IDS) {
       const st = competitorState[cid];
-      if (rng() < 0.04) {
-        st.target = roundToStep(seedInput.basePrice * (1 + (rng() - 0.5) * 0.08), step);
+      const p = PERSONALITIES[cid];
+      if (rng() < 0.03) {
+        st.targetOffset = 1 + p.offsetBias + (rng() - 0.5) * 0.06;
       }
-      const drift = (st.target - st.price) * 0.12;
-      const noise = (rng() - 0.5) * step * 3;
-      st.price = roundToStep(st.price + drift + noise, step);
-      if (st.price < step * 10) st.price = step * 10;
-      competitors[cid] = st.price;
+      if (rng() < p.cadence) {
+        const target = seedInput.basePrice * st.targetOffset * seasonal;
+        const drift = (target - st.price) * 0.2;
+        const noise = (rng() - 0.5) * step * 3 * p.noise;
+        st.price = roundToStep(st.price + drift + noise, step);
+        if (st.price < step * 10) st.price = step * 10;
+      }
+      const inOos = oosWindows[cid].some(([from, to]) => i <= from && i >= to);
+      competitors[cid] = inOos ? null : toRetail(st.price, step);
     }
 
-    const minPrice = Math.min(...(Object.values(competitors) as number[]));
+    const inStock = Object.values(competitors).filter((v): v is number => v != null);
+    const minPrice = inStock.length > 0 ? Math.min(...inStock) : toRetail(seedInput.basePrice * seasonal, step);
 
+    // Маржинальные отсечки следуют за сезонной себестоимостью, а не заморожены на год.
+    const floor = toRetail(seedInput.basePrice * 0.86 * seasonal, step);
+    const ceiling = toRetail(seedInput.basePrice * 1.06 * seasonal, step);
     if (rng() < repriceChance) {
       const desired = minPrice - undercutSteps * step;
-      ourCurrentPrice = roundToStep(Math.min(ceiling, Math.max(floor, desired)), step);
+      ourCurrentPrice = Math.min(ceiling, Math.max(floor, desired));
     }
     const ourPrice = ourCurrentPrice;
 
@@ -358,12 +448,12 @@ function generateHistory(seedInput: ProductSeed): PricePoint[] {
     if (seedInput.promoWindow) {
       const [from, to] = seedInput.promoWindow;
       if (i <= from && i >= to) {
-        promoPrice = roundToStep(ourPrice * 0.91, step);
+        promoPrice = toRetail(ourPrice * 0.91, step);
       }
     }
 
     points.push({
-      date: isoDaysAgo(i),
+      date: iso,
       ourPrice,
       minPrice,
       promoPrice,
@@ -374,7 +464,7 @@ function generateHistory(seedInput: ProductSeed): PricePoint[] {
   return points;
 }
 
-function rankOnDay(point: PricePoint): number {
+export function rankOnDay(point: PricePoint): number {
   const effectiveOurPrice = point.promoPrice ?? point.ourPrice;
   const prices = [effectiveOurPrice, ...(Object.values(point.competitors).filter((v): v is number => v != null))];
   prices.sort((a, b) => a - b);
@@ -383,6 +473,7 @@ function rankOnDay(point: PricePoint): number {
 
 function buildProduct(seedInput: ProductSeed): Product {
   const history = generateHistory(seedInput);
+  const step = seedInput.basePrice >= 300_000 ? 1000 : seedInput.basePrice >= 150_000 ? 500 : 100;
   const last = history[history.length - 1];
   const weekAgo = history[history.length - 8];
 
@@ -403,6 +494,7 @@ function buildProduct(seedInput: ProductSeed): Product {
     brand: seedInput.brand,
     categoryPath: seedInput.categoryPath,
     ourPrice: last.ourPrice,
+    rrp: toRetail(seedInput.basePrice * 1.05, step),
     rank: rankToday,
     rankDelta7d: rankWeekAgo - rankToday,
     minCompetitorPrice: minEntry?.price ?? last.minPrice,

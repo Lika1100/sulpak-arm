@@ -4,11 +4,19 @@ import { Check, ChevronDown, Download, FileSpreadsheet, Image as ImageIcon } fro
 import { useState } from "react";
 import { Button } from "@/components/ui/Button";
 
-export function ExportMenu() {
+export function ExportMenu({
+  onExportExcel,
+  onExportImage,
+}: {
+  onExportExcel: () => void;
+  onExportImage: () => void;
+}) {
   const [open, setOpen] = useState(false);
   const [done, setDone] = useState<string | null>(null);
 
-  function handleExport(kind: string) {
+  function handleExport(kind: "xlsx" | "png") {
+    if (kind === "xlsx") onExportExcel();
+    else onExportImage();
     setDone(kind);
     setOpen(false);
     window.setTimeout(() => setDone(null), 2200);

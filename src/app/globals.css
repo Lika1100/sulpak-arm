@@ -51,16 +51,17 @@
   --chart-baseline: #c3c2b7;
   --chart-muted: #898781;
 
-  /* Categorical series — fixed order, identity not rank. Red slot reserved for brand/status. */
+  /* Categorical series — fixed order, identity not rank. Red slot reserved for brand/status.
+     Validated (dataviz six checks, light surface #fcfcfb): all ≥3:1, CVD worst-pair ΔE 33.8. */
   --series-our: var(--accent-600);
   --series-min: var(--chart-muted);
   --series-1: #2a78d6; /* Technodom */
-  --series-2: #1baf7a; /* Мечта */
-  --series-3: #eda100; /* Alser */
-  --series-4: #008300; /* Эврика */
+  --series-2: #0d8a56; /* Мечта */
+  --series-3: #b87e00; /* Alser */
+  --series-4: #0987a8; /* Эврика */
   --series-5: #4a3aa7; /* DNS */
-  --series-6: #e87ba4; /* halykmarket */
-  --series-7: #eb6834; /* прочие */
+  --series-6: #cf4d7e; /* halykmarket */
+  --series-7: #c2551f; /* прочие */
 
   /* Shadows — max two levels */
   --shadow-sm: 0 1px 2px rgba(23, 22, 15, 0.06);
@@ -112,15 +113,16 @@
   --chart-baseline: #383835;
   --chart-muted: #8b887e;
 
+  /* Same hues re-stepped for the dark surface #1a1a19 (OKLCH L 0.48–0.67, validated). */
   --series-our: var(--accent-600);
   --series-min: var(--chart-muted);
-  --series-1: #3987e5;
-  --series-2: #199e70;
-  --series-3: #c98500;
-  --series-4: #008300;
-  --series-5: #9085e9;
-  --series-6: #d55181;
-  --series-7: #d95926;
+  --series-1: #4a8de0;
+  --series-2: #1ba26f;
+  --series-3: #c08417;
+  --series-4: #189ab8;
+  --series-5: #8d81e6;
+  --series-6: #d15e8c;
+  --series-7: #cd6532;
 
   --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.32);
   --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.4);
@@ -172,13 +174,13 @@
     --chart-baseline: #383835;
     --chart-muted: #8b887e;
 
-    --series-1: #3987e5;
-    --series-2: #199e70;
-    --series-3: #c98500;
-    --series-4: #008300;
-    --series-5: #9085e9;
-    --series-6: #d55181;
-    --series-7: #d95926;
+    --series-1: #4a8de0;
+    --series-2: #1ba26f;
+    --series-3: #c08417;
+    --series-4: #189ab8;
+    --series-5: #8d81e6;
+    --series-6: #d15e8c;
+    --series-7: #cd6532;
 
     --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.32);
     --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.4);
@@ -265,4 +267,14 @@ body {
 * {
   scrollbar-width: thin;
   scrollbar-color: var(--border-hairline-strong) transparent;
+}
+
+/* Recharts' <Brush> mini-preview (a nested chart) can end up sharing its line's
+   auto-generated clip-path id with the main chart's own line — the clip rect then
+   comes from the ~380px main plot instead of the brush's own ~22px strip, silently
+   slicing off any part of the tiny preview line that rises above that stale bound
+   (most visible switching to % mode). The brush's own <svg> already clips to its
+   real bounds via overflow:hidden, so the per-path clip is redundant — drop it. */
+.recharts-brush .recharts-line-curve {
+  clip-path: none !important;
 }

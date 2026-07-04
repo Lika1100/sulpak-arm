@@ -1,12 +1,12 @@
 "use client";
 
-import { Bell, Check, ChevronDown, Search, Store } from "lucide-react";
+import { Bell, Search } from "lucide-react";
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { ThemeToggle } from "@/components/theme/ThemeToggle";
 import { useNotificationsDrawer } from "@/components/notifications/NotificationsDrawerContext";
 import { formatRelativeTime } from "@/lib/format";
-import { CITIES, MARKETPLACES, NOTIFICATIONS, PRODUCTS } from "@/lib/mock-data";
+import { NOTIFICATIONS, PRODUCTS } from "@/lib/mock-data";
 import { NotificationSeverity } from "@/lib/types";
 
 const severityDot: Record<NotificationSeverity, string> = {
@@ -18,88 +18,6 @@ const severityDot: Record<NotificationSeverity, string> = {
 
 function Backdrop({ onClose }: { onClose: () => void }) {
   return <div className="fixed inset-0 z-30" onClick={onClose} />;
-}
-
-function CitySelector() {
-  const [open, setOpen] = useState(false);
-  const [city, setCity] = useState(CITIES[0]);
-
-  return (
-    <div className="relative">
-      <button
-        type="button"
-        onClick={() => setOpen((v) => !v)}
-        className="flex items-center gap-1.5 rounded-md border border-hairline px-2.5 py-1.5 text-[12.5px] font-medium text-ink-secondary transition-colors hover:bg-sunken hover:text-ink"
-      >
-        {city.name}
-        <ChevronDown size={13} className="text-ink-muted" />
-      </button>
-      {open && (
-        <>
-          <Backdrop onClose={() => setOpen(false)} />
-          <div className="absolute right-0 z-40 mt-1.5 w-44 rounded-md border border-hairline bg-overlay py-1 shadow-[var(--shadow-md)]">
-            {CITIES.map((c) => (
-              <button
-                key={c.id}
-                type="button"
-                onClick={() => {
-                  setCity(c);
-                  setOpen(false);
-                }}
-                className="flex w-full items-center justify-between px-3 py-1.5 text-left text-[12.5px] text-ink-secondary hover:bg-sunken hover:text-ink"
-              >
-                {c.name}
-                {c.id === city.id && <Check size={13} className="text-accent-600" />}
-              </button>
-            ))}
-          </div>
-        </>
-      )}
-    </div>
-  );
-}
-
-function MarketplaceSelector() {
-  const [open, setOpen] = useState(false);
-  const active = MARKETPLACES[0];
-
-  return (
-    <div className="relative">
-      <button
-        type="button"
-        onClick={() => setOpen((v) => !v)}
-        className="flex items-center gap-1.5 rounded-md border border-hairline px-2.5 py-1.5 text-[12.5px] font-medium text-ink-secondary transition-colors hover:bg-sunken hover:text-ink"
-      >
-        <Store size={13} className="text-ink-muted" />
-        {active.name}
-        <ChevronDown size={13} className="text-ink-muted" />
-      </button>
-      {open && (
-        <>
-          <Backdrop onClose={() => setOpen(false)} />
-          <div className="absolute right-0 z-40 mt-1.5 w-52 rounded-md border border-hairline bg-overlay py-1 shadow-[var(--shadow-md)]">
-            {MARKETPLACES.map((m) => (
-              <div
-                key={m.id}
-                className={`flex items-center justify-between px-3 py-1.5 text-[12.5px] ${
-                  m.enabled ? "text-ink-secondary" : "cursor-not-allowed text-ink-muted"
-                }`}
-              >
-                {m.name}
-                {m.enabled ? (
-                  <Check size={13} className="text-accent-600" />
-                ) : (
-                  <span className="rounded-sm bg-sunken px-1.5 py-0.5 text-[10px] uppercase tracking-wide">
-                    скоро
-                  </span>
-                )}
-              </div>
-            ))}
-          </div>
-        </>
-      )}
-    </div>
-  );
 }
 
 function NotificationsBell() {
@@ -214,9 +132,6 @@ export function Topbar() {
     <header className="flex h-14 shrink-0 items-center justify-between gap-4 border-b border-hairline bg-card px-6">
       <GlobalSearch />
       <div className="flex items-center gap-2">
-        <CitySelector />
-        <MarketplaceSelector />
-        <div className="mx-1 h-5 w-px bg-hairline" />
         <NotificationsBell />
         <ThemeToggle />
         <div className="mx-1 h-5 w-px bg-hairline" />

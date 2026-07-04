@@ -46,6 +46,13 @@ const weekdayDateFormatter = new Intl.DateTimeFormat("ru-RU", {
   weekday: "short",
 });
 
+const weekdayDateYearFormatter = new Intl.DateTimeFormat("ru-RU", {
+  day: "numeric",
+  month: "short",
+  weekday: "short",
+  year: "numeric",
+});
+
 const timeFormatter = new Intl.DateTimeFormat("ru-RU", {
   hour: "2-digit",
   minute: "2-digit",
@@ -59,8 +66,18 @@ export function formatDateWithYear(iso: string): string {
   return shortDateYearFormatter.format(new Date(iso));
 }
 
-export function formatTooltipDate(iso: string): string {
-  return weekdayDateFormatter.format(new Date(iso));
+// Weekday names ("пн", "вт"…) only read cleanly across ~1-2 weeks of chart ticks;
+// beyond that they repeat with no date info, so longer ranges show "3 июл" instead.
+// showYear disambiguates when the chart's underlying range crosses a calendar year
+// (e.g. the "Год" period) — otherwise "3 июл" could mean either July.
+export function formatAxisTick(iso: string, totalPoints: number, showYear = false): string {
+  if (!iso) return "";
+  if (totalPoints <= 9) return formatTooltipDate(iso).split(",")[0];
+  return showYear ? formatDateWithYear(iso) : formatShortDate(iso);
+}
+
+export function formatTooltipDate(iso: string, showYear = false): string {
+  return (showYear ? weekdayDateYearFormatter : weekdayDateFormatter).format(new Date(iso));
 }
 
 export function formatDateTime(iso: string): string {

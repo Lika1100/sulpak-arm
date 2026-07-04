@@ -7,15 +7,20 @@ export function StatTile({
   caption,
   trend,
   icon: Icon,
+  onClick,
+  active,
 }: {
   label: string;
   value: string;
   caption?: string;
   trend?: ReactNode;
   icon?: LucideIcon;
+  /** Renders the tile as a button that drives some other view (e.g. switches which metric a chart plots). */
+  onClick?: () => void;
+  active?: boolean;
 }) {
-  return (
-    <div className="flex flex-col gap-2 rounded-lg border border-hairline bg-card p-4">
+  const content = (
+    <>
       <div className="flex items-center justify-between">
         <span className="text-[11.5px] font-medium uppercase tracking-wide text-ink-muted">{label}</span>
         {Icon && <Icon size={14} className="text-ink-muted" />}
@@ -25,6 +30,22 @@ export function StatTile({
         {trend}
       </div>
       {caption && <span className="text-[11.5px] text-ink-secondary">{caption}</span>}
-    </div>
+    </>
   );
+
+  if (onClick) {
+    return (
+      <button
+        type="button"
+        onClick={onClick}
+        className={`flex flex-col gap-2 rounded-lg border p-4 text-left transition-colors ${
+          active ? "border-accent-400 bg-card ring-1 ring-accent-400" : "border-hairline bg-card hover:border-hairline-strong"
+        }`}
+      >
+        {content}
+      </button>
+    );
+  }
+
+  return <div className="flex flex-col gap-2 rounded-lg border border-hairline bg-card p-4">{content}</div>;
 }

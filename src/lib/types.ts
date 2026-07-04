@@ -56,6 +56,9 @@ export type PricePoint = {
   minPrice: number;
   promoPrice?: number;
   competitors: Record<string, number | null>;
+  /** «Коридор рынка» за день/интервал — от самой низкой до самой высокой цены карточки. */
+  bandLow?: number;
+  bandHigh?: number;
 };
 
 export type Product = {
